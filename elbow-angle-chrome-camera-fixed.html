@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Elbow Angle Detector</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui}*{box-sizing:border-box}body{margin:0;background:#10151d;color:#f4f7fb}main{max-width:900px;margin:auto;padding:16px}button,select,input{padding:10px;border:1px solid #435064;border-radius:9px;background:#202b3a;color:white;font:inherit}button{background:#2563eb}button:disabled{opacity:.5}.controls{display:flex;gap:9px;flex-wrap:wrap;margin:14px 0}.stage{position:relative;aspect-ratio:4/3;background:#05080d;border-radius:13px;overflow:hidden}video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.mirror{transform:scaleX(-1)}.panel{margin-top:12px;padding:14px;background:#18212d;border:1px solid #344154;border-radius:12px}.row{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.angle{font-size:3.5rem;font-weight:750}.muted{color:#aeb9c8;font-size:.9rem}#status{margin-top:12px;min-height:2em;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.grid label{display:flex;flex-direction:column;gap:6px}.grid input{width:100%}
+</style></head><body><main>
+<h1>Live Elbow Angle Detector</h1><p class="muted">Camera-compatible version for HTTPS hosting (such as GitHub Pages).</p>
+<div class="controls"><button id="start">Start camera</button><button id="stop" disabled>Stop</button><label>Arm <select id="side"><option value="right">Right</option><option value="left">Left</option></select></label><label>Camera <select id="camera"><option value="user">Front</option><option value="environment">Rear</option></select></label></div>
+<div class="stage"><video id="video" autoplay playsinline muted></video><canvas id="canvas"></canvas></div>
+<section class="panel row"><div><div class="muted">SMOOTHED ELBOW ANGLE</div><div class="angle"><span id="angle">—</span>°</div></div><div><div id="tracking">Camera not started</div><div class="muted" id="confidence">Confidence: —</div></div></section>
+<section class="panel"><b>Compare with physical tool</b><div class="grid"><label>Physical angle (degrees)<input id="physical" type="number" min="0" max="180" step=".1" placeholder="e.g. 90"></label><div><div class="muted">Absolute error</div><b id="error">—</b></div></div></section>
+<div id="status">Ready. Open this page through your GitHub Pages HTTPS address, then press Start camera.</div>
+<p class="muted">Use a side view and keep shoulder, elbow and wrist visible. This is a 2D estimate, not a clinical measurement. Camera perspective and out-of-plane movement can affect accuracy.</p>
+</main>
+<script type="module">
+const $=s=>document.querySelector(s),v=$('#video'),c=$('#canvas'),ctx=c.getContext('2d');
+const start=$('#start'),stop=$('#stop'),status=$('#status'),angleOut=$('#angle'),tracking=$('#tracking'),confidence=$('#confidence');
+let stream=null,detector=null,running=false,raf=0,last=-1,filtered=null,prev=null;
+const alpha=.22;
+function say(s){status.textContent=s}
+function reset(){filtered=null;prev=null;angleOut.textContent='—';$('#error').textContent='—'}
+function angle(a,b,c){let x=a.x-b.x,y=a.y-b.y,u=c.x-b.x,w=c.y-b.y,d=Math.hypot(x,y)*Math.hypot(u,w);if(d<1e-8)return null;return Math.acos(Math.max(-1,Math.min(1,(x*u+y*w)/d)))*180/Math.PI}
+async function cameraOn(){
+ if(!isSecureContext)throw Error('Not HTTPS. Open the GitHub Pages https:// link, not a downloaded file.');
+ if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera API unavailable. Open this page in Chrome over HTTPS.');
+ const facing=$('#camera').value;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}}})}
+ catch(e){if(['NotAllowedError','NotFoundError'].includes(e.name))throw e;stream=await navigator.mediaDevices.getUserMedia({audio:false,video:true})}
+ v.srcObject=stream;await new Promise((ok,bad)=>{if(v.readyState>=1)return ok();v.onloadedmetadata=ok;v.onerror=()=>bad(Error('Video stream could not load'))});await v.play();
+ c.width=v.videoWidth||640;c.height=v.videoHeight||480;let mirror=facing==='user';v.classList.toggle('mirror',mirror);c.classList.toggle('mirror',mirror)
+}
+async function modelOn(){
+ if(detector)return;say('Camera connected. Loading pose model…');
+ const mp=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+ const fs=await mp.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+ const common={runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.6,minPosePresenceConfidence:.6,minTrackingConfidence:.6};
+ const modelAssetPath='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+ try{detector=await mp.PoseLandmarker.createFromOptions(fs,{...common,baseOptions:{modelAssetPath,delegate:'GPU'}})}
+ catch(gpuError){say('GPU unavailable; retrying with CPU…');detector=await mp.PoseLandmarker.createFromOptions(fs,{...common,baseOptions:{modelAssetPath,delegate:'CPU'}})}
+}
+function point(p,color,r=7){ctx.beginPath();ctx.arc(p.x*c.width,p.y*c.height,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()}
+function line(a,b){ctx.beginPath();ctx.moveTo(a.x*c.width,a.y*c.height);ctx.lineTo(b.x*c.width,b.y*c.height);ctx.lineWidth=Math.max(3,c.width/260);ctx.strokeStyle='#31d6a0';ctx.stroke()}
+function compare(){let p=Number($('#physical').value),a=Number(angleOut.textContent);$('#error').textContent=$('#physical').value!==''&&angleOut.textContent!=='—'?Math.abs(a-p).toFixed(1)+'°':'—'}
+function frame(){
+ if(!running)return;
+ if(v.readyState>=2&&v.currentTime!==last){last=v.currentTime;try{
+  let res=detector.detectForVideo(v,performance.now());ctx.clearRect(0,0,c.width,c.height);let pose=res.landmarks?.[0];
+  if(!pose){tracking.textContent='No pose detected';confidence.textContent='Confidence: —';prev=null}
+  else{let ids=$('#side').value==='right'?[12,14,16]:[11,13,15],[a,b,d]=ids.map(i=>pose[i]),vis=Math.min(a.visibility??0,b.visibility??0,d.visibility??0);confidence.textContent='Confidence: '+Math.round(vis*100)+'%';
+   if(vis<.6){tracking.textContent='Keep shoulder, elbow and wrist visible';prev=null}
+   else{let raw=angle(a,b,d);if(raw!==null&&(prev===null||Math.abs(raw-prev)<40)){filtered=filtered===null?raw:alpha*raw+(1-alpha)*filtered;prev=raw;angleOut.textContent=filtered.toFixed(1);tracking.textContent='Tracking arm';line(a,b);line(b,d);point(a,'#fbbf24');point(b,'#fb7185',9);point(d,'#fbbf24');compare()}else tracking.textContent='Stabilizing tracking…'}
+  }
+ }catch(e){tracking.textContent='Detection error';say('Detection error: '+e.message)}}
+ raf=requestAnimationFrame(frame)
+}
+async function stopCamera(message=true){running=false;if(raf)cancelAnimationFrame(raf);raf=0;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;v.srcObject=null;ctx.clearRect(0,0,c.width,c.height);start.disabled=false;stop.disabled=true;tracking.textContent='Camera stopped';if(message)say('Camera stopped.')}
+start.addEventListener('click',async()=>{start.disabled=true;say('Requesting camera permission…');try{await cameraOn();await modelOn();reset();last=-1;running=true;stop.disabled=false;say('Live tracking started. Keep your arm visible.');frame()}catch(e){await stopCamera(false);let msg=e.name==='NotAllowedError'?'Camera permission denied. In Chrome site settings, set Camera to Allow, then reload.':e.name==='NotFoundError'?'No camera was found.':e.name==='NotReadableError'?'Camera is being used by another app. Close that app and retry.':'Could not start: '+(e.message||e);say(msg)}});
+stop.addEventListener('click',()=>stopCamera());$('#side').addEventListener('change',reset);$('#physical').addEventListener('input',compare);
+$('#camera').addEventListener('change',async()=>{if(!running)return;try{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;await cameraOn();reset();say('Camera switched.')}catch(e){say('Camera switch failed: '+e.message)}});
+addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop())});
+</script></body></html>
