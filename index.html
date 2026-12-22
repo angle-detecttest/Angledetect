@@ -25,6 +25,12 @@ main{max-width:1240px;margin:auto;padding:28px 22px 44px}.topbar{display:flex;al
 /* Daily measurement calendar */
 .calendar-section{margin-top:16px;padding:19px}.calendar-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.export-button{padding:9px 12px;font-size:11px}.calendar-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(260px,.85fr);gap:18px;margin-top:16px}.calendar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.calendar-month{font-size:15px;font-weight:700}.calendar-nav{display:flex;gap:7px}.calendar-nav button,.calendar-day{border:1px solid #2b3a52;background:#0d1625;color:#dce7f8;border-radius:9px;cursor:pointer}.calendar-nav button{width:34px;height:32px;font-size:17px}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.calendar-weekday{text-align:center;color:#8393aa;font-size:10px;padding:5px 0}.calendar-day{min-height:58px;padding:7px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font:inherit;font-size:12px}.calendar-day:disabled{opacity:.28;cursor:default}.calendar-day.selected{border-color:#829cff;background:#25365a;box-shadow:inset 0 0 0 1px #829cff}.calendar-day.today:not(.selected){border-color:#6179bd}.calendar-day .day-dot{width:5px;height:5px;border-radius:50%;background:transparent}.calendar-day.has-data .day-dot{background:#4de0b2;box-shadow:0 0 8px #4de0b288}.calendar-legend{display:flex;gap:14px;margin-top:12px;color:#8797ad;font-size:10px}.legend-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#4de0b2;margin-right:5px}.day-detail{background:#0c1421;border:1px solid #26364d;border-radius:14px;padding:15px;min-height:220px}.day-detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}.day-detail h4{margin:0;font-size:13px}.day-count{font-size:10px;color:#91a0b5}.save-reading{width:100%;margin:0 0 12px}.save-reading:disabled{opacity:.4;cursor:not-allowed}.saved-list{display:grid;gap:8px;max-height:230px;overflow:auto}.saved-entry{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border-radius:10px;background:#131f31;border:1px solid #293950}.saved-entry strong{font-size:15px;font-variant-numeric:tabular-nums}.saved-entry small{display:block;color:#91a0b5;font-size:10px;margin-top:3px}.saved-entry .entry-error{font-size:11px;color:#70e3bd;text-align:right}.empty-day{color:#8393aa;font-size:11px;line-height:1.6;padding:12px 2px}.calendar-note{margin-top:11px;color:#718198;font-size:10px;line-height:1.5}
 @media(max-width:700px){.calendar-layout{grid-template-columns:1fr}.calendar-day{min-height:48px}.calendar-section{padding:15px}}
+.profile-overlay{position:fixed;inset:0;z-index:40;display:none;place-items:center;padding:18px;background:#050914f2;backdrop-filter:blur(14px)}
+.profile-overlay.show{display:grid}.profile-card{width:min(460px,100%);padding:clamp(22px,5vw,34px);border:1px solid #34445d;border-radius:22px;background:linear-gradient(155deg,#17243a,#0e1625);box-shadow:0 28px 90px #000b}
+.profile-kicker{font-size:10px;letter-spacing:1.6px;font-weight:800;color:#9db4ff}.profile-card h2{font-size:26px;letter-spacing:-.7px;margin:9px 0 7px}.profile-copy{font-size:13px;color:#aebbd0;line-height:1.55;margin:0 0 22px}
+.profile-field{display:block;margin:15px 0}.profile-field span{display:block;font-size:12px;color:#cbd6e8;margin-bottom:7px}.profile-field input{width:100%;padding:12px 13px;border-radius:10px;border:1px solid #34445d;background:#0a1220;color:#eef4ff;font:inherit;font-size:14px;outline:none}.profile-field input:focus{border-color:#829cff;box-shadow:0 0 0 3px #7898ff22}
+.profile-privacy{font-size:11px;line-height:1.5;color:#8191a8;margin:14px 0 18px}.profile-submit{width:100%}.profile-error{display:none;color:#ffabb1;font-size:12px;line-height:1.45;margin:10px 0}.profile-error.show{display:block}
+@media(max-width:560px){.profile-card{padding:22px}.profile-card h2{font-size:23px}}
 </style></head><body>
 <div class="guide-overlay" id="guideOverlay" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
  <section class="guide-modal">
@@ -41,12 +47,26 @@ main{max-width:1240px;margin:auto;padding:28px 22px 44px}.topbar{display:flex;al
   <div class="guide-actions"><label class="guide-check"><input type="checkbox" id="guideConfirmed"><span id="guideConfirmedLabel">My camera and arm are positioned as described.</span></label><button class="button primary" id="guideContinue" disabled>Continue to camera setup →</button></div>
  </section>
 </div>
+<div class="profile-overlay" id="profileOverlay" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+ <section class="profile-card">
+  <div class="profile-kicker">ANGLE LAB · ACCOUNT SETUP</div>
+  <h2 id="profileTitle">Welcome to ANGLE LAB.</h2>
+  <p class="profile-copy">Your Google account is connected. Add a username and date of birth to finish creating your profile.</p>
+  <form id="profileForm">
+   <label class="profile-field"><span>Username</span><input id="profileUsername" name="username" type="text" minlength="2" maxlength="24" autocomplete="nickname" placeholder="Choose a username" required></label>
+   <label class="profile-field"><span>Date of birth</span><input id="profileBirthDate" name="birthDate" type="date" autocomplete="bday" required></label>
+   <p class="profile-privacy">Your username and date of birth are saved to your ANGLE LAB account. Your profile and measurement records are intended to be accessible only through your signed-in account.</p>
+   <div class="profile-error" id="profileError" role="alert"></div>
+   <button class="button primary profile-submit" id="profileSubmit" type="submit">Save profile and continue</button>
+  </form>
+ </section>
+</div>
 <main>
 <header class="topbar"><div class="brand"><div class="brandmark">∠</div><div><h1>ANGLE LAB</h1><p>Multi-joint movement screening</p></div></div><label class="language-control"><span id="languageLabel">Language</span><select id="languageSelect" aria-label="Language"><option value="en">English</option><option value="ko">한국어</option></select></label><div class="live-pill" id="livePill"><span class="live-dot"></span><span id="liveLabel">SYSTEM STANDBY</span></div></header>
 <section class="account-panel" aria-label="Google account and cloud sync">
  <div class="account-status" id="accountStatus"><strong>Not signed in</strong> · Measurements are saved on this device only.</div>
  <span class="sync-state" id="syncState">Local mode</span>
- <div class="account-actions"><button class="button primary" id="googleSignIn" type="button">Continue with Google</button><button class="button secondary" id="googleSignOut" type="button" hidden>Sign out</button></div>
+ <div class="account-actions"><button class="button primary" id="googleSignIn" type="button">Sign up / Sign in with Google</button><button class="button secondary" id="googleSignOut" type="button" hidden>Sign out</button></div>
 </section>
 <section class="intro"><h2>Multi-joint movement screening</h2><p>Estimate movement ranges across major joints using a full-body side view.</p></section>
 <div class="dashboard">
@@ -83,7 +103,7 @@ main{max-width:1240px;margin:auto;padding:28px 22px 44px}.topbar{display:flex;al
 // Authentication uses Google; Firestore stores each user's measurement dates separately.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, collection, doc, getDocs, setDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 const firebaseConfig = {
  apiKey: 'AIzaSyCXTX8WtRLizszJPrfZlXqp-I_w7WHXAH8',
  authDomain: 'angle-lab-new.firebaseapp.com',
@@ -94,7 +114,7 @@ const firebaseConfig = {
  measurementId: 'G-GM293SNLHB'
 };
 const firebaseConfigured = !Object.values(firebaseConfig).some(value => String(value).includes('PASTE_YOUR_'));
-let auth=null, db=null, currentUser=null, cloudReady=false;
+let auth=null, db=null, currentUser=null, userProfile=null, cloudReady=false;
 if(firebaseConfigured){
  const firebaseApp=initializeApp(firebaseConfig); auth=getAuth(firebaseApp); db=getFirestore(firebaseApp);
 }
@@ -434,9 +454,11 @@ const LOG_KEY='angleLabDailyMeasurementsV1';
 let measurementLog={};
 try{measurementLog=JSON.parse(localStorage.getItem(LOG_KEY)||'{}')||{}}catch(e){measurementLog={}}
 const accountStatus=$('#accountStatus'),syncState=$('#syncState'),signInButton=$('#googleSignIn'),signOutButton=$('#googleSignOut');
+const profileOverlay=$('#profileOverlay'),profileForm=$('#profileForm'),profileUsername=$('#profileUsername'),profileBirthDate=$('#profileBirthDate'),profileError=$('#profileError'),profileSubmit=$('#profileSubmit');
+profileBirthDate.max=(()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')})();
 function updateAccountUI(){
  if(!firebaseConfigured){accountStatus.innerHTML='<strong>Firebase setup required</strong> · Add your Firebase web config to enable Google sign-in and cloud sync.';syncState.textContent='Local mode';signInButton.disabled=true;signInButton.title='Configure Firebase first';return;}
- if(currentUser){accountStatus.innerHTML='<strong>Signed in</strong> · '+escapeHtml(currentUser.email||currentUser.displayName||'Google account');signInButton.hidden=true;signOutButton.hidden=false;syncState.textContent=cloudReady?'Cloud sync active':'Connecting…';}
+ if(currentUser){accountStatus.innerHTML='<strong>'+escapeHtml(userProfile?.username||currentUser.displayName||'Signed in')+'</strong> · '+escapeHtml(currentUser.email||'Google account');signInButton.hidden=true;signOutButton.hidden=false;syncState.textContent=cloudReady?'Cloud sync active':'Connecting…';}
  else{accountStatus.innerHTML='<strong>Not signed in</strong> · Measurements are saved on this device only.';signInButton.hidden=false;signOutButton.hidden=true;syncState.textContent='Local mode';}
 }
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
@@ -498,7 +520,69 @@ signInButton.addEventListener('click',async()=>{
 // Complete a redirect-based sign-in if the browser previously left this page for Google.
 getRedirectResult(auth).catch(error=>showAuthFailure(error));
 signOutButton.addEventListener('click',async()=>{if(auth)try{await signOut(auth)}catch(error){say('Sign-out failed: '+error.message)}});
-if(firebaseConfigured){onAuthStateChanged(auth,async user=>{currentUser=user;cloudReady=false;updateAccountUI();if(user){try{await syncAllToCloud();say('Google account connected. Your measurements are synced.')}catch(error){syncState.textContent='Sync error';say('Cloud sync failed: '+error.message)}}else{renderCalendar();renderDayDetail()}})}else{updateAccountUI()}
+async function completeProfileAndSync(){
+ if(!currentUser||!db)return;
+ try{
+  const profileSnap=await getDoc(doc(db,'users',currentUser.uid));
+  const data=profileSnap.exists()?profileSnap.data():null;
+  if(data?.username&&data?.birthDate){
+   userProfile={username:data.username,birthDate:data.birthDate};
+   profileOverlay.classList.remove('show');
+   updateAccountUI();
+   await syncAllToCloud();
+   say('Welcome back, '+userProfile.username+'. Your measurements are synced.');
+  }else{
+   userProfile=null;cloudReady=false;
+   profileOverlay.classList.add('show');
+   profileError.classList.remove('show');
+   profileUsername.value=data?.username||'';
+   profileBirthDate.value=data?.birthDate||'';
+   syncState.textContent='Profile setup required';
+   accountStatus.innerHTML='<strong>Finish setting up your profile</strong> · Enter your username and date of birth.';
+   profileUsername.focus();
+  }
+ }catch(error){
+  syncState.textContent='Profile error';
+  accountStatus.textContent='Could not load your profile: '+error.message;
+  say('Could not load your profile. Check Firestore rules and try again: '+error.message);
+ }
+}
+profileForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(!currentUser||!db)return;
+ const username=profileUsername.value.trim();
+ const birthDate=profileBirthDate.value;
+ const today=new Date();today.setHours(0,0,0,0);
+ const parsedBirth=birthDate?new Date(birthDate+'T00:00:00'):null;
+ if(username.length<2||username.length>24){
+  profileError.textContent='Username must be between 2 and 24 characters.';
+  profileError.classList.add('show');return;
+ }
+ if(!parsedBirth||Number.isNaN(parsedBirth.getTime())||parsedBirth>today){
+  profileError.textContent='Please enter a valid date of birth that is not in the future.';
+  profileError.classList.add('show');return;
+ }
+ profileSubmit.disabled=true;profileSubmit.textContent='Saving…';profileError.classList.remove('show');
+ try{
+  const profile={username,birthDate,updatedAt:new Date().toISOString()};
+  await setDoc(doc(db,'users',currentUser.uid),{...profile,createdAt:new Date().toISOString()},{merge:true});
+  userProfile={username,birthDate};
+  profileOverlay.classList.remove('show');
+  updateAccountUI();
+  await syncAllToCloud();
+  say('Your ANGLE LAB profile has been created. Welcome, '+username+'!');
+ }catch(error){
+  profileError.textContent='Could not save your profile: '+error.message+' Check your Firestore security rules.';
+  profileError.classList.add('show');
+ }finally{
+  profileSubmit.disabled=false;profileSubmit.textContent='Save profile and continue';
+ }
+});
+if(firebaseConfigured){onAuthStateChanged(auth,async user=>{
+ currentUser=user;cloudReady=false;userProfile=null;
+ if(user){updateAccountUI();await completeProfileAndSync();}
+ else{profileOverlay.classList.remove('show');updateAccountUI();renderCalendar();renderDayDetail();}
+})}else{updateAccountUI()}
 let calendarCursor=new Date();calendarCursor.setDate(1);
 let selectedDateKey=localDateKey(new Date());
 function localDateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
