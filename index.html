@@ -103,7 +103,7 @@ main{max-width:1240px;margin:auto;padding:28px 22px 44px}.topbar{display:flex;al
 // Authentication uses Google; Firestore stores each user's measurement dates separately.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 const firebaseConfig = {
  apiKey: 'AIzaSyCXTX8WtRLizszJPrfZlXqp-I_w7WHXAH8',
  authDomain: 'angle-lab-new.firebaseapp.com',
@@ -413,13 +413,46 @@ function updateSampleStatus(now=performance.now()){
  const remaining=Math.max(0,(interval-(now-lastCaptureAt))/1000);
  el.textContent=`${acceptedSamples} ${tr('sampleCount')} · ${remaining.toFixed(1)}s`;
 }
+let captureWriteQueue=Promise.resolve();
+function persistCaptureToAccount(sample){
+ if(!currentUser||!db||!cloudReady){
+  syncState.textContent='Sign in to save captures to your account';
+  return;
+ }
+ const dateKey=localDateKey(new Date());
+ const joint=selectedJoint();
+ const entry={
+  id:'capture-'+sample.time,
+  captureOnly:true,
+  joint:$('#jointSelect').value,
+  jointLabel:uiLanguage==='ko'?joint.labelKo:joint.label,
+  angle:sample.angle,
+  time:new Date(sample.time).toLocaleTimeString(uiLanguage==='ko'?'ko-KR':'en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit'}),
+  samples:1,
+  sampleSeries:[{time:sample.time,angle:sample.angle,visibility:sample.visibility}]
+ };
+ captureWriteQueue=captureWriteQueue.then(async()=>{
+  const ref=doc(db,'users',currentUser.uid,'measurements',dateKey);
+  await setDoc(ref,{date:dateKey,entries:arrayUnion(entry),updatedAt:new Date().toISOString()},{merge:true});
+  const existing=measurementLog[dateKey]||[];
+  if(!existing.some(item=>item.id===entry.id))measurementLog[dateKey]=[...existing,entry];
+  syncState.textContent='Cloud sync active · capture saved';
+  if(selectedDateKey===dateKey){renderCalendar();renderDayDetail();}
+ }).catch(error=>{
+  syncState.textContent='Capture sync error';
+  say('A capture could not be saved to your account: '+error.message);
+  console.error('ANGLE LAB capture save error:',error);
+ });
+}
 function capturePoseSample(value,vis,pts,now){
  const interval=Number($('#captureInterval')?.value||1000);
  if(lastCaptureAt && now-lastCaptureAt<interval)return false;
  lastCaptureAt=now;
  const stamp=new Date().toISOString();
  // Store only sampled landmark coordinates and calculated angle; no camera image or video is saved.
- sampledReadings.push({time:stamp,angle:Number(value.toFixed(2)),visibility:Number(vis.toFixed(3)),landmarks:pts.map(p=>({x:Number(p.x.toFixed(5)),y:Number(p.y.toFixed(5))}))});
+ const sample={time:stamp,angle:Number(value.toFixed(2)),visibility:Number(vis.toFixed(3))};
+ sampledReadings.push({...sample,landmarks:pts.map(p=>({x:Number(p.x.toFixed(5)),y:Number(p.y.toFixed(5))}))});
+ persistCaptureToAccount(sample);
  updateRange(value); updateSampleStatus(now); return true;
 }
 function updateRange(value){
@@ -600,7 +633,7 @@ function renderCalendar(){
 function renderDayDetail(){
  const items=measurementLog[selectedDateKey]||[],date=parseDateKey(selectedDateKey),todayKey=localDateKey(new Date());
  $('#selectedDateLabel').textContent=date.toLocaleDateString(uiLanguage==='ko'?'ko-KR':'en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
- $('#dayCount').textContent=uiLanguage==='ko'?`${items.length}${tr('readings')}`:`${items.length} saved ${items.length===1?'reading':'readings'}`;
+ const captureCount=items.filter(item=>item.captureOnly).length;const summaryCount=items.length-captureCount;$('#dayCount').textContent=uiLanguage==='ko'?`${summaryCount}개 측정 · ${captureCount}개 캡처`:`${summaryCount} measurements · ${captureCount} captures`;
  const saveBtn=$('#saveReading');saveBtn.disabled=!currentUser||!cloudReady||selectedDateKey!==todayKey||acceptedSamples<MIN_SAMPLES;saveBtn.textContent=tr(selectedDateKey===todayKey?'saveReading':'selectToday');
  const list=$('#savedList');list.innerHTML='';
  if(!items.length){const empty=document.createElement('div');empty.className='empty-day';empty.textContent=tr('emptyDay');list.appendChild(empty);return}
@@ -609,7 +642,7 @@ function renderDayDetail(){
   const row=document.createElement('div');row.className='saved-entry';
   const left=document.createElement('div'),right=document.createElement('div'),value=document.createElement('strong'),meta=document.createElement('small'),error=document.createElement('div');
   value.textContent=(item.jointLabel||'Joint')+' · '+(item.rom!==undefined?Number(item.rom).toFixed(1)+'° ROM':Number(item.angle).toFixed(1)+'°');
-  meta.textContent=(item.time||'')+(item.min!==undefined?` · ${Number(item.min).toFixed(1)}°–${Number(item.max).toFixed(1)}°`:'')+(item.reference!==null&&item.reference!==undefined?(uiLanguage==='ko'?` · ${tr('reference')} ${Number(item.reference).toFixed(1)}°`:` · Reference ${Number(item.reference).toFixed(1)}°`):` · ${tr('noReference')}`);
+  meta.textContent=(item.time||'')+(item.captureOnly?(uiLanguage==='ko'?' · 자동 저장된 캡처':' · Auto-saved capture'):'')+(item.min!==undefined?` · ${Number(item.min).toFixed(1)}°–${Number(item.max).toFixed(1)}°`:'')+(item.reference!==null&&item.reference!==undefined?(uiLanguage==='ko'?` · ${tr('reference')} ${Number(item.reference).toFixed(1)}°`:` · Reference ${Number(item.reference).toFixed(1)}°`):` · ${tr('noReference')}`);
   left.append(value,meta);error.className='entry-error';error.textContent=item.difference!==null&&item.difference!==undefined?`Δ ${Number(item.difference).toFixed(1)}°`:'—';right.appendChild(error);row.append(left,right);wrap.appendChild(row);
   const captures=item.sampleSeries||[];
   if(captures.length){
