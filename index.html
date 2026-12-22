@@ -64,7 +64,7 @@ main{max-width:1240px;margin:auto;padding:28px 22px 44px}.topbar{display:flex;al
 <main>
 <header class="topbar"><div class="brand"><div class="brandmark">∠</div><div><h1>ANGLE LAB</h1><p>Multi-joint movement screening</p></div></div><label class="language-control"><span id="languageLabel">Language</span><select id="languageSelect" aria-label="Language"><option value="en">English</option><option value="ko">한국어</option></select></label><div class="live-pill" id="livePill"><span class="live-dot"></span><span id="liveLabel">SYSTEM STANDBY</span></div></header>
 <section class="account-panel" aria-label="Google account and cloud sync">
- <div class="account-status" id="accountStatus"><strong>Not signed in</strong> · Measurements are saved on this device only.</div>
+ <div class="account-status" id="accountStatus"><strong>Not signed in</strong> · Sign in to view your account measurement log.</div>
  <span class="sync-state" id="syncState">Local mode</span>
  <div class="account-actions"><button class="button primary" id="googleSignIn" type="button">Sign up / Sign in with Google</button><button class="button secondary" id="googleSignOut" type="button" hidden>Sign out</button></div>
 </section>
@@ -449,10 +449,8 @@ start.addEventListener('click',async()=>{start.disabled=true;$('#livePill').clas
 stop.addEventListener('click',()=>stopCamera());$('#side').addEventListener('change',reset);$('#jointSelect').addEventListener('change',reset);$('#confidenceThreshold').addEventListener('change',reset);$('#captureInterval').addEventListener('change',()=>{reset();say(uiLanguage==='ko'?'샘플 간격이 변경되어 측정 범위를 초기화했습니다.':'Sampling interval changed; the current measurement range has been reset.');});$('#resetRange').addEventListener('click',()=>{minObserved=Infinity;maxObserved=-Infinity;acceptedSamples=0;sampledReadings=[];lastCaptureAt=0;updateSampleStatus();$('#minAngle').textContent='—';$('#maxAngle').textContent='—';$('#romValue').textContent='—';if($('#saveReading'))$('#saveReading').disabled=true;updateRomAssessment()});$('#physical').addEventListener('input',compare);
 $('#camera').addEventListener('change',async()=>{if(!running)return;try{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;await cameraOn();reset();say('Camera switched.')}catch(e){say(tr('cameraSwitchFail')+e.message)}});
 
-// Calendar-based daily measurement log (stored locally in this browser)
-const LOG_KEY='angleLabDailyMeasurementsV1';
+// Daily measurement log: Firestore is the source of truth for each signed-in account.
 let measurementLog={};
-try{measurementLog=JSON.parse(localStorage.getItem(LOG_KEY)||'{}')||{}}catch(e){measurementLog={}}
 const accountStatus=$('#accountStatus'),syncState=$('#syncState'),signInButton=$('#googleSignIn'),signOutButton=$('#googleSignOut');
 const profileOverlay=$('#profileOverlay'),profileForm=$('#profileForm'),profileUsername=$('#profileUsername'),profileBirthDate=$('#profileBirthDate'),profileError=$('#profileError'),profileSubmit=$('#profileSubmit');
 profileBirthDate.max=(()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')})();
@@ -462,7 +460,6 @@ function updateAccountUI(){
  else{accountStatus.innerHTML='<strong>Not signed in</strong> · Measurements are saved on this device only.';signInButton.hidden=false;signOutButton.hidden=true;syncState.textContent='Local mode';}
 }
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
-function persistLocal(){localStorage.setItem(LOG_KEY,JSON.stringify(measurementLog));}
 function mergeEntries(localEntries,cloudEntries){
  const merged=[],seen=new Set();
  for(const item of [...(localEntries||[]),...(cloudEntries||[])]){
@@ -478,12 +475,11 @@ async function syncDateToCloud(dateKey){
 }
 async function syncAllToCloud(){
  if(!currentUser||!db)return;
- syncState.textContent='Syncing…';
+ syncState.textContent='Loading account log…';
  const cloudSnap=await getDocs(collection(db,'users',currentUser.uid,'measurements'));
- const cloudDates={};cloudSnap.forEach(snap=>{cloudDates[snap.id]=snap.data().entries||[]});
- const allDates=new Set([...Object.keys(measurementLog),...Object.keys(cloudDates)]);
- for(const dateKey of allDates){measurementLog[dateKey]=mergeEntries(measurementLog[dateKey],cloudDates[dateKey]);await syncDateToCloud(dateKey)}
- persistLocal();cloudReady=true;syncState.textContent='Cloud sync active';renderCalendar();renderDayDetail();
+ const accountLog={};cloudSnap.forEach(snap=>{accountLog[snap.id]=snap.data().entries||[]});
+ measurementLog=accountLog;
+ cloudReady=true;syncState.textContent='Cloud sync active';renderCalendar();renderDayDetail();
 }
 function explainAuthError(error){
  const code=error?.code||'unknown';
@@ -580,8 +576,8 @@ profileForm.addEventListener('submit',async event=>{
 });
 if(firebaseConfigured){onAuthStateChanged(auth,async user=>{
  currentUser=user;cloudReady=false;userProfile=null;
- if(user){updateAccountUI();await completeProfileAndSync();}
- else{profileOverlay.classList.remove('show');updateAccountUI();renderCalendar();renderDayDetail();}
+ if(user){measurementLog={};updateAccountUI();await completeProfileAndSync();}
+ else{measurementLog={};cloudReady=false;profileOverlay.classList.remove('show');updateAccountUI();renderCalendar();renderDayDetail();}
 })}else{updateAccountUI()}
 let calendarCursor=new Date();calendarCursor.setDate(1);
 let selectedDateKey=localDateKey(new Date());
@@ -605,26 +601,32 @@ function renderDayDetail(){
  const items=measurementLog[selectedDateKey]||[],date=parseDateKey(selectedDateKey),todayKey=localDateKey(new Date());
  $('#selectedDateLabel').textContent=date.toLocaleDateString(uiLanguage==='ko'?'ko-KR':'en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
  $('#dayCount').textContent=uiLanguage==='ko'?`${items.length}${tr('readings')}`:`${items.length} saved ${items.length===1?'reading':'readings'}`;
- const saveBtn=$('#saveReading');saveBtn.disabled=selectedDateKey!==todayKey||acceptedSamples<MIN_SAMPLES;saveBtn.textContent=tr(selectedDateKey===todayKey?'saveReading':'selectToday');
+ const saveBtn=$('#saveReading');saveBtn.disabled=!currentUser||!cloudReady||selectedDateKey!==todayKey||acceptedSamples<MIN_SAMPLES;saveBtn.textContent=tr(selectedDateKey===todayKey?'saveReading':'selectToday');
  const list=$('#savedList');list.innerHTML='';
  if(!items.length){const empty=document.createElement('div');empty.className='empty-day';empty.textContent=tr('emptyDay');list.appendChild(empty);return}
  [...items].reverse().forEach(item=>{const row=document.createElement('div');row.className='saved-entry';const left=document.createElement('div'),right=document.createElement('div'),value=document.createElement('strong'),meta=document.createElement('small'),error=document.createElement('div');value.textContent=(item.jointLabel||'Joint')+' · '+(item.rom!==undefined?Number(item.rom).toFixed(1)+'° ROM':Number(item.angle).toFixed(1)+'°');meta.textContent=item.time+(item.min!==undefined?` · ${Number(item.min).toFixed(1)}°–${Number(item.max).toFixed(1)}°`:'')+(item.reference!==null?(uiLanguage==='ko'?` · ${tr('reference')} ${Number(item.reference).toFixed(1)}°`:` · Reference ${Number(item.reference).toFixed(1)}°`):` · ${tr('noReference')}`);left.append(value,meta);error.className='entry-error';error.textContent=item.difference!==null?`Δ ${Number(item.difference).toFixed(1)}°`:'—';right.appendChild(error);row.append(left,right);list.appendChild(row)})
 }
 $('#prevMonth').addEventListener('click',()=>{calendarCursor.setMonth(calendarCursor.getMonth()-1);renderCalendar()});
 $('#nextMonth').addEventListener('click',()=>{calendarCursor.setMonth(calendarCursor.getMonth()+1);renderCalendar()});
-$('#saveReading').addEventListener('click',()=>{
+$('#saveReading').addEventListener('click',async()=>{
+ if(!currentUser||!cloudReady){say('Sign in with Google and wait for account sync before saving.');return;}
  const current=Number(angleOut.textContent);if(!Number.isFinite(current)||angleOut.textContent==='—'||acceptedSamples<MIN_SAMPLES||!Number.isFinite(minObserved)||!Number.isFinite(maxObserved))return;
  const todayKey=localDateKey(new Date());if(selectedDateKey!==todayKey)return;
  const rawRef=$('#physical').value,reference=rawRef===''?null:Number(rawRef),difference=reference===null?null:Math.abs(current-reference);
  const now=new Date(),entry={id:crypto.randomUUID?crypto.randomUUID():String(now.getTime())+'-'+Math.random().toString(16).slice(2),joint:$('#jointSelect').value,jointLabel:uiLanguage==='ko'?selectedJoint().labelKo:selectedJoint().label,angle:current,rom:maxObserved-minObserved,min:minObserved,max:maxObserved,samples:acceptedSamples,samplingIntervalMs:Number($('#captureInterval').value),sampleSeries:sampledReadings.map(({time,angle,visibility})=>({time,angle,visibility})),reference,difference,time:now.toLocaleTimeString(uiLanguage==='ko'?'ko-KR':'en-US',{hour:'2-digit',minute:'2-digit'})};
- if(!measurementLog[todayKey])measurementLog[todayKey]=[];measurementLog[todayKey].push(entry);
- try{persistLocal();say('Reading saved to today’s calendar entry.')}catch(e){say('Could not save: browser storage may be unavailable or full.');return}
- if(currentUser){syncDateToCloud(todayKey).then(()=>{syncState.textContent='Cloud sync active'}).catch(e=>{syncState.textContent='Sync error';say('Saved locally, but cloud sync failed: '+e.message)})}
- calendarCursor=new Date(now.getFullYear(),now.getMonth(),1);renderCalendar();renderDayDetail();
+ const saveBtn=$('#saveReading');saveBtn.disabled=true;
+ try{
+  const existing=measurementLog[todayKey]||[];
+  await setDoc(doc(db,'users',currentUser.uid,'measurements',todayKey),{date:todayKey,entries:[...existing,entry],updatedAt:new Date().toISOString()});
+  measurementLog[todayKey]=[...existing,entry];
+  say('Reading saved to your Google account calendar.');
+  calendarCursor=new Date(now.getFullYear(),now.getMonth(),1);renderCalendar();renderDayDetail();
+ }catch(e){syncState.textContent='Sync error';say('Could not save to your account: '+e.message);}
+ finally{saveBtn.disabled=false;renderDayDetail();}
 });
 $('#physical').addEventListener('input',()=>{compare();renderDayDetail()});
 
-// Export the complete local measurement history and every stored timed pose sample.
+// Export the signed-in account's measurement history and every stored timed pose sample.
 function exportMeasurementWorkbook(){
  const summaries=[],samples=[];
  Object.keys(measurementLog).sort().forEach(dateKey=>{
